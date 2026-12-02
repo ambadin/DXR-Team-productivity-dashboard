@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>All teams summary · Productivity Hub</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%234f6cf7'/%3E%3Cpath d='M5 16l4-4 3 3 6-7' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    main { max-width: 1500px; }
+    .sum-wrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
+    table.sum { border-collapse: separate; border-spacing: 0; min-width: 100%; font-variant-numeric: tabular-nums; }
+    .sum th, .sum td { text-align: center; padding: 9px 12px; white-space: nowrap; border-top: 1px solid var(--line-2); }
+    .sum thead th { position: static; border-top: 0; }
+    .sum thead tr:first-child th { font-size: 13px; color: var(--ink); background: #eef1ff; border-left: 2px solid #fff; text-transform: none; letter-spacing: 0; }
+    .sum thead tr:first-child th small { display: block; font-weight: 500; color: var(--muted); font-size: 11px; }
+    .sum thead tr:nth-child(2) th { top: 0; }
+    .sum th.team, .sum td.team { position: sticky; left: 0; z-index: 2; text-align: left; background: var(--surface); min-width: 210px; font-weight: 600; }
+    .sum thead th.team { background: #eef1ff; z-index: 3; }
+    .sum td.g { border-left: 2px solid var(--line-2); }
+    .sum tbody tr:hover td { background: #f8fafc; }
+    .sum tfoot td { font-weight: 700; background: #f8fafc; border-top: 2px solid var(--line); }
+    .sum tfoot td.team { background: #f8fafc; }
+    .tn { display: inline-flex; align-items: center; gap: 10px; }
+    .tn .team-ico { width: 28px; height: 28px; font-size: 15px; border-radius: 8px; }
+    .na { color: var(--faint); }
+    .note-cell { color: var(--muted); font-weight: 500; font-size: 12px; }
+    .bar { display: inline-block; width: 44px; height: 6px; border-radius: 6px; background: var(--line); margin-right: 8px; vertical-align: middle; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: #10b981; }
+    .opts { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+    .defs { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 28px; margin: 18px 2px 0; font-size: 12.5px; color: var(--muted); }
+    .defs dt { font-weight: 650; color: var(--ink-2); margin-bottom: 2px; }
+    .defs dd { margin: 0; line-height: 1.5; }
+    .defs code { background: #eef1f6; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+    @media print { .topbar, .opts { display: none; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">
+      <span class="brand-mark"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 4 8-9"/><path d="M15 7h5v5"/></svg></span>
+      <span class="brand-text"><strong>DXR Team Productivity Hub</strong><small>All teams summary</small></span>
+    </span>
+    <div class="live on" id="live"><span class="dot"></span><span id="liveText">Loading…</span></div>
+  </header>
+  <main>
+    <section class="page-head">
+      <div><h1>All teams — planned vs. completed</h1></div>
+    </section>
+    <div class="opts">
+      <label class="chk"><input type="checkbox" id="showOld" /> Include earlier months (Excel data)</label>
+      <span class="chk" id="meta"></span>
+    </div>
+    <div class="sum-wrap" id="out"><div class="empty"><p>Loading…</p></div></div>
+    <dl class="defs">
+      <div><dt>Planned</dt><dd>Features and Stories in the month's sprints when the plan was frozen, a few days after each sprint started. Later additions are not planned work.</dd></div>
+      <div><dt>Done / %</dt><dd>Planned items that are Done, Closed or Resolved in TFS now. Completion % = done ÷ planned.</dd></div>
+      <div><dt>Pull-ins</dt><dd>Unplanned work completed in the month and tagged with that month's pull-in tag (for example <code>pull-in-nov26</code>). Features and Stories combined.</dd></div>
+    </dl>
+  </main>
+  <script>
+    const out = document.getElementById('out');
+    let data = null;
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const n = (v) => (v === null || v === undefined ? '<span class="na">—</span>' : v);
+    const pct = (v) => {
+      if (v === null || v === undefined) return '<span class="na">—</span>';
+      const p = Math.round(v * 100);
+      const c = p >= 90 ? '#059669' : p >= 70 ? '#d97706' : '#e11d48';
+      return `<span class="bar"><i style="width:${Math.min(p, 100)}%;background:${c}"></i></span><b style="color:${c}">${p}%</b>`;
+    };
+    const LABEL = { submitted: 'Submitted', partial: 'Partial', not_submitted: 'Not submitted', not_connected: 'Not connected' };
+
+    function render() {
+      const showOld = document.getElementById('showOld').checked;
+      const months = data.months.filter((m) => showOld || m.key >= data.tfsFromMonth);
+      const cols = (m) => `<th colspan="7">${esc(m.label)}${m.key === data.currentMonth ? ' · current' : ''}<small>${m.period ? esc(m.period.sprints.join(' + ')) : 'Excel report'}</small></th>`;
+      const sub = months.map(() => '<th>Feat. planned</th><th>Feat. done</th><th>Feat. %</th><th>Stories planned</th><th>Stories done</th><th>Stories %</th><th>Pull-ins</th>').join('');
+      const cell = (r, first) => {
+        const g = first ? ' g' : '';
+        if (!r || ['not_submitted', 'not_connected'].includes(r.status)) {
+          return `<td class="g note-cell" colspan="7">${r ? LABEL[r.status] : '—'}</td>`;
+        }
+        return `<td class="g">${n(r.features.planned)}</td><td>${n(r.features.done)}</td><td>${pct(r.featureCompletion)}</td>`
+          + `<td class="g">${n(r.stories.planned)}</td><td>${n(r.stories.done)}</td><td>${pct(r.storyCompletion)}</td><td class="g"><b>${n(r.pullIns)}</b></td>`;
+      };
+      const body = data.teams.map((t) => `<tr><td class="team"><span class="tn"><span class="team-ico" style="--c1:${t.colors[0]};--c2:${t.colors[1]}">${esc(t.name.charAt(0))}</span>${esc(t.name)}</span></td>${months.map((m) => cell(t.months[m.key])).join('')}</tr>`).join('');
+      const foot = months.map((m) => {
+        const t = data.totals[m.key];
+        return `<td class="g">${n(t.features.planned)}</td><td>${n(t.features.done)}</td><td>${pct(t.featureCompletion)}</td><td class="g">${n(t.stories.planned)}</td><td>${n(t.stories.done)}</td><td>${pct(t.storyCompletion)}</td><td class="g">${n(t.pullIns)}</td>`;
+      }).join('');
+      out.innerHTML = `<table class="sum"><thead><tr><th class="team" rowspan="2">Team</th>${months.map(cols).join('')}</tr><tr>${sub}</tr></thead><tbody>${body}</tbody><tfoot><tr><td class="team">All teams (reporting)</td>${foot}</tr></tfoot></table>`;
+      document.getElementById('meta').textContent = 'Updated ' + new Date(data.loadedAt).toLocaleString();
+      document.getElementById('liveText').textContent = 'Synced ' + new Date(data.loadedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    async function load() {
+      try {
+        const res = await fetch(location.pathname.replace(/^\//, '/api/'), { cache: 'no-store' });
+        if (!res.ok) throw new Error(res.status === 404 ? 'Not found' : 'Data not available (' + res.status + ')');
+        data = await res.json();
+        render();
+      } catch (e) {
+        out.innerHTML = `<div class="empty"><h3>${esc(e.message)}</h3></div>`;
+      }
+    }
+    document.getElementById('showOld').addEventListener('change', () => data && render());
+    load();
+    setInterval(load, 60000);
+  </script>
+</body>
+</html>

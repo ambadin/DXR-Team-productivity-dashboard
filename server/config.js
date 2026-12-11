@@ -2,6 +2,8 @@ const path = require('path');
 const fs = require('fs');
 
 const root = path.resolve(__dirname, '..');
+// Folder for the optional Excel history, overrides and sprint-months.json (a named volume in containers).
+const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(root, 'data');
 
 // Minimal .env loader (KEY=VALUE per line); real environment variables take precedence.
 const envFile = path.join(root, '.env');
@@ -12,10 +14,18 @@ if (fs.existsSync(envFile)) {
   }
 }
 
-// The all-teams summary page lives behind this secret path segment. Generated once and kept in .env.
+// The all-teams summary page lives behind this secret path segment. Generated once and kept in .env;
+// in containers it is supplied as a secret instead, and a read-only filesystem must not stop the server.
+// Whitespace is trimmed because secret files often carry a trailing newline.
+if (process.env.SUMMARY_TOKEN) process.env.SUMMARY_TOKEN = process.env.SUMMARY_TOKEN.trim();
+if (process.env.TFS_PAT) process.env.TFS_PAT = process.env.TFS_PAT.trim();
 if (!process.env.SUMMARY_TOKEN) {
   process.env.SUMMARY_TOKEN = require('crypto').randomBytes(8).toString('hex');
-  fs.appendFileSync(envFile, `${fs.existsSync(envFile) && !fs.readFileSync(envFile, 'utf8').endsWith('\n') ? '\n' : ''}SUMMARY_TOKEN=${process.env.SUMMARY_TOKEN}\n`);
+  try {
+    fs.appendFileSync(envFile, `${fs.existsSync(envFile) && !fs.readFileSync(envFile, 'utf8').endsWith('\n') ? '\n' : ''}SUMMARY_TOKEN=${process.env.SUMMARY_TOKEN}\n`);
+  } catch (err) {
+    console.warn('SUMMARY_TOKEN is not set and could not be saved; the summary link will change on every restart.');
+  }
 }
 
 module.exports = {
@@ -23,8 +33,8 @@ module.exports = {
   // Descriptive URL segment in front of the secret token: /<summaryPath>/<token>
   summaryPath: process.env.SUMMARY_PATH || 'all-teams-productivity-report',
   port: Number(process.env.PORT) || 3000,
-  dataFile: process.env.DATA_FILE || path.join(root, 'data', 'Developer_Productivity_Status.xlsx'),
-  overridesFile: path.join(root, 'data', 'overrides.json'),
+  dataFile: process.env.DATA_FILE || path.join(dataDir, 'Developer_Productivity_Status.xlsx'),
+  overridesFile: path.join(dataDir, 'overrides.json'),
   // Defaults to the latest month found in the data; set e.g. CURRENT_MONTH=2026-09 to pin it.
   currentMonth: process.env.CURRENT_MONTH || null,
   year: 2026,
@@ -42,7 +52,7 @@ module.exports = {
     // Sprints are grouped by iteration number: 1-2, 3-4, 5+IP. A group is named after the month it ends in.
     sprintsPerMonth: 2,
     // Optional explicit grouping, e.g. { "2026-11": ["PI-29 Iteration 3", "PI-29 Iteration 4"] }. Overrides the automatic grouping when present.
-    sprintMonthsFile: path.join(root, 'data', 'sprint-months.json'),
+    sprintMonthsFile: path.join(dataDir, 'sprint-months.json'),
     // Snapshot each sprint's plan this many days after it starts (sprint planning happens in the first days).
     baselineOffsetDays: process.env.TFS_BASELINE_OFFSET_DAYS ? Number(process.env.TFS_BASELINE_OFFSET_DAYS) : 5,
     doneStates: ['Done', 'Closed', 'Resolved'],

@@ -89,6 +89,12 @@ fs.watchFile(config.tfs.sprintMonthsFile, { interval: 2000 }, (cur, prev) => {
   timer = setTimeout(() => refresh('sprint months changed'), 500);
 });
 
+// Liveness/readiness probe for the container health check and the NGINX gateway. Unauthenticated, no data.
+app.get('/healthz', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.status(state.data ? 200 : 503).json({ status: state.data ? 'ok' : 'starting', version: state.version });
+});
+
 const ready = (req, res, next) => (state.data ? next() : res.status(503).json({ error: state.error || 'Data not loaded yet' }));
 
 app.get('/api/meta', ready, (req, res) => {
@@ -174,5 +180,14 @@ refresh('startup').then(() => {
   if (config.tfs.enabled && config.teams.some((t) => t.tfsTeam)) {
     setInterval(() => refresh('poll'), config.tfs.refreshMinutes * 60000).unref();
   }
-  app.listen(config.port, () => console.log(`Team Productivity Dashboard → http://localhost:${config.port}`));
+  const server = app.listen(config.port, () => console.log(`Team Productivity Dashboard → http://localhost:${config.port}`));
+  // As PID 1 in a container Node ignores SIGTERM by default, which would delay every stop by the kill timeout.
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.on(sig, () => {
+      console.log(`${sig} received, shutting down`);
+      for (const res of clients) res.end();
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 3000).unref();
+    });
+  }
 });

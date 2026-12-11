@@ -1,5 +1,6 @@
 node_modules/
 .env
+dist/
 
 # Internal data: the status workbook and email-sourced figures are not published.
 data/*.xlsx

@@ -1,0 +1,53 @@
+[Unit]
+Description=DXR Team Productivity Hub
+Wants=network-online.target
+After=network-online.target dxr-productivity-hub-data-volume.service
+Requires=dxr-productivity-hub-data-volume.service
+
+[Container]
+ContainerName=dxr-productivity-hub
+# Always a pinned version, never "latest". Change this line on every release.
+Image=localhost/dxr-productivity-hub:1.0.1
+
+# Only a loopback port is published; host NGINX is the single public entry point.
+# TBC: 28405 is a PROPOSED private port - confirm it is free (ss -ltn | grep 28405) and approved in the port registry.
+PublishPort=127.0.0.1:28405:3000
+
+# Non-secret settings only (TFS_URL, TFS_FROM_MONTH, ...). Keep this file mode 600.
+EnvironmentFile=%h/apps/dxr-productivity-hub/.env
+
+# Sensitive values come from named Podman secrets.
+Secret=dxr-productivity-hub-tfs-pat,type=env,target=TFS_PAT
+Secret=dxr-productivity-hub-summary-token,type=env,target=SUMMARY_TOKEN
+
+# Optional Excel history, overrides.json and sprint-months.json live on a named volume.
+Volume=dxr-productivity-hub-data.volume:/app/data
+
+# Only needed if the server does not trust the internal CA that signed the TFS certificate
+# (ask the platform admins for the CA file, then uncomment both lines):
+# Volume=%h/apps/dxr-productivity-hub/certs/internal-ca.pem:/etc/ssl/internal-ca.pem:ro
+# Environment=NODE_EXTRA_CA_CERTS=/etc/ssl/internal-ca.pem
+
+# Hardening: the app only writes to /app/data.
+ReadOnly=yes
+NoNewPrivileges=true
+DropCapability=ALL
+PidsLimit=200
+LogDriver=journald
+
+HealthCmd=node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+HealthInterval=30s
+HealthTimeout=5s
+HealthRetries=3
+HealthStartPeriod=60s
+
+[Service]
+Restart=always
+RestartSec=10
+# Ceilings, not reservations. TBC: starting values - confirm with "podman stats" during local validation.
+MemoryMax=512M
+CPUQuota=100%
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

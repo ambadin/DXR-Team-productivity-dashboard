@@ -1,0 +1,26 @@
+# Keep secrets, dependencies, internal data and build artefacts out of the image build context.
+.git
+.gitignore
+.vscode
+
+node_modules
+npm-debug.log*
+
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+
+# Internal data stays out of the image (supplied through the data volume instead).
+data/*.xlsx
+data/overrides.json
+
+tests
+deploy
+dist
+*.md
+*.log
+*.tar
+Containerfile
+.containerignore
